@@ -1,0 +1,338 @@
+<?xml version="1.0"?>
+<!-- Loraf differential-drive robot (TurtleBot3 style) - URDF v3, metres / kg / radians.
+     Frames: base_footprint (floor, under the axle centre) -> base_link (axle centre, 34 mm up).
+     x forward, y left, z up.
+     Drive: two wheel joints (continuous, positive = forward).
+     Caster: swivel joint (about z) + caster wheel joint (about y), so it follows any direction. -->
+<robot name="loraf_bot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ===================== PARAMETERS (edit here) ===================== -->
+  <!-- drive wheels -->
+  <xacro:property name="wheel_radius"  value="0.03425"/>   <!-- 68.5 mm tyre -->
+  <xacro:property name="wheel_width"   value="0.028"/>
+  <xacro:property name="wheel_y"       value="0.096"/>    <!-- centre to centre = 0.192 -->
+  <xacro:property name="wheel_gap"     value="0.014"/>    <!-- wheel inner face to bracket face -->
+  <!-- motor / bracket (VISUAL ONLY - motor size is a guess, send real size to refine) -->
+  <xacro:property name="motor_radius"  value="0.0185"/>
+  <xacro:property name="bracket_t"     value="0.003"/>
+  <xacro:property name="bracket_top"   value="0.064"/>    <!-- bracket plate top, above floor -->
+  <!-- caster -->
+  <xacro:arg name="caster_mode" default="swivel"/>
+  <xacro:property name="caster_mode"   value="$(arg caster_mode)"/>   <!-- "swivel" = real swivel + wheel, "ball" = fixed frictionless ball -->
+  <xacro:property name="caster_x"      value="0.110"/>    <!-- swivel pin, from the drive axle (given: 110) -->
+  <xacro:property name="body_x"        value="0.010"/>    <!-- plates sit this far forward of the axle: design caster x 100 -> 110 -->
+  <xacro:property name="caster_offset" value="0.018"/>    <!-- swivel axis to caster axle (wheel trails behind) -->
+  <xacro:property name="caster_radius" value="0.01325"/>  <!-- 26.5 mm dia -->
+  <xacro:property name="caster_width"  value="0.0185"/>
+  <xacro:property name="caster_top"    value="0.039"/>    <!-- caster total height = top of its mounting plate -->
+  <!-- plates (heights are above the floor) -->
+  <xacro:property name="plate_bottom"  value="0.068"/>
+  <xacro:property name="plate_t"       value="0.004"/>
+  <xacro:property name="deck_bottom"   value="0.092"/>
+  <xacro:property name="deck_top"      value="0.106"/>
+  <!-- lidar -->
+  <xacro:property name="lidar_x"       value="${0.074 + body_x}"/>   <!-- design 74 mm + body_x (not measured) -->
+  <xacro:property name="lidar_yaw"     value="0"/>        <!-- lidar zero angle direction (0 = robot front, GUESS) -->
+  <xacro:arg name="use_gazebo" default="true"/>
+  <xacro:property name="use_gazebo"    value="$(arg use_gazebo)"/>     <!-- Gazebo Sim (Harmonic) block at the bottom -->
+  <xacro:arg name="lidar_sensor" default="false"/>
+  <xacro:property name="lidar_sensor"  value="$(arg lidar_sensor)"/>    <!-- false = laser_frame is only a fixed link; set true later to add the /scan sensor -->
+  <xacro:property name="lidar_scan_h"  value="0.044"/>    <!-- deck top to the spinning head = laser_frame height (given: 44) -->
+  <xacro:property name="lidar_total_h" value="0.050"/>    <!-- total lidar height above the deck (given: 50) -->
+  <!-- masses: total 3.00 kg  (split is an estimate) -->
+  <xacro:property name="m_wheel"       value="0.15"/>     <!-- one wheel + motor -->
+  <xacro:property name="m_swivel"      value="0.03"/>     <!-- caster fork -->
+  <xacro:property name="m_cwheel"      value="0.02"/>     <!-- caster wheel -->
+  <xacro:property name="m_lidar"       value="0.19"/>
+  <xacro:property name="m_base"        value="${3.0 - 2*m_wheel - m_swivel - m_cwheel - m_lidar}"/>
+
+  <!-- derived -->
+  <xacro:property name="z_base"        value="${wheel_radius}"/>   <!-- base_link height above floor -->
+
+  <!-- ===================== helpers ===================== -->
+  <xacro:macro name="box_inertia" params="m x y z">
+    <inertia ixx="${m*(y*y+z*z)/12}" ixy="0" ixz="0" iyy="${m*(x*x+z*z)/12}" iyz="0" izz="${m*(x*x+y*y)/12}"/>
+  </xacro:macro>
+  <!-- cylinder whose own axis is z -->
+  <xacro:macro name="cyl_inertia" params="m r h">
+    <inertia ixx="${m*(3*r*r+h*h)/12}" ixy="0" ixz="0" iyy="${m*(3*r*r+h*h)/12}" iyz="0" izz="${m*r*r/2}"/>
+  </xacro:macro>
+
+  <material name="plate"><color rgba="0.15 0.15 0.15 1"/></material>
+  <material name="tyre"><color rgba="0.05 0.05 0.05 1"/></material>
+  <material name="rim"><color rgba="0.1 0.4 0.8 1"/></material>
+  <material name="lidar"><color rgba="0.8 0.1 0.1 1"/></material>
+  <material name="grey"><color rgba="0.6 0.6 0.6 1"/></material>
+  <material name="metal"><color rgba="0.75 0.75 0.78 1"/></material>
+
+  <!-- ===================== links and joints ===================== -->
+  <link name="base_footprint"/>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${z_base}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- base_link: origin on the drive axle centre; plates, posts, riser, deck, motors and brackets -->
+  <link name="base_link">
+    <inertial>
+      <origin xyz="${0.03+body_x} 0 0.05" rpy="0 0 0"/>
+      <mass value="${m_base}"/>
+      <xacro:box_inertia m="${m_base}" x="0.19" y="0.22" z="0.10"/>
+    </inertial>
+
+    <!-- base plate: rear part (x -57..60, y +-76) and front tongue (x 60..139, y +-48) -->
+    <visual>
+      <origin xyz="${0.0015+body_x} 0 ${plate_bottom - z_base + plate_t/2}" rpy="0 0 0"/>
+      <geometry><box size="0.117 0.152 ${plate_t}"/></geometry><material name="plate"/>
+    </visual>
+    <visual>
+      <origin xyz="${0.0995+body_x} 0 ${plate_bottom - z_base + plate_t/2}" rpy="0 0 0"/>
+      <geometry><box size="0.079 0.096 ${plate_t}"/></geometry><material name="plate"/>
+    </visual>
+    <collision>
+      <origin xyz="${0.0015+body_x} 0 ${plate_bottom - z_base + plate_t/2}" rpy="0 0 0"/>
+      <geometry><box size="0.117 0.152 ${plate_t}"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="${0.0995+body_x} 0 ${plate_bottom - z_base + plate_t/2}" rpy="0 0 0"/>
+      <geometry><box size="0.079 0.096 ${plate_t}"/></geometry>
+    </collision>
+
+    <!-- 4 hex posts between the plates (drawn as cylinders) -->
+    <visual><origin xyz="${-0.045+body_x}  0.040 ${(plate_bottom+plate_t+deck_bottom)/2 - z_base}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0065" length="${deck_bottom-plate_bottom-plate_t}"/></geometry><material name="grey"/></visual>
+    <visual><origin xyz="${-0.045+body_x} -0.040 ${(plate_bottom+plate_t+deck_bottom)/2 - z_base}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0065" length="${deck_bottom-plate_bottom-plate_t}"/></geometry><material name="grey"/></visual>
+    <visual><origin xyz="${0.048+body_x}  0.038 ${(plate_bottom+plate_t+deck_bottom)/2 - z_base}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0065" length="${deck_bottom-plate_bottom-plate_t}"/></geometry><material name="grey"/></visual>
+    <visual><origin xyz="${0.048+body_x} -0.038 ${(plate_bottom+plate_t+deck_bottom)/2 - z_base}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0065" length="${deck_bottom-plate_bottom-plate_t}"/></geometry><material name="grey"/></visual>
+
+    <!-- caster riser 36 x 36, from the caster top up to the plate underside -->
+    <visual>
+      <origin xyz="${caster_x} 0 ${(caster_top+plate_bottom)/2 - z_base}" rpy="0 0 0"/>
+      <geometry><box size="0.036 0.036 ${plate_bottom-caster_top}"/></geometry><material name="grey"/>
+    </visual>
+
+    <!-- upper deck: x -60..130, y +-108 -->
+    <visual>
+      <origin xyz="${0.035+body_x} 0 ${(deck_bottom+deck_top)/2 - z_base}" rpy="0 0 0"/>
+      <geometry><box size="0.190 0.216 ${deck_top-deck_bottom}"/></geometry><material name="plate"/>
+    </visual>
+    <collision>
+      <origin xyz="${0.035+body_x} 0 ${(deck_bottom+deck_top)/2 - z_base}" rpy="0 0 0"/>
+      <geometry><box size="0.190 0.216 ${deck_top-deck_bottom}"/></geometry>
+    </collision>
+
+    <!-- motor brackets (40 x 40 x 3, y 28..68), motor bodies and web to the axle: side = +1 left, -1 right -->
+    <xacro:macro name="motor_visuals" params="side">
+      <visual> <!-- bracket plate, top at 64 mm -->
+        <origin xyz="${body_x} ${side*0.048} ${bracket_top - bracket_t/2 - z_base}" rpy="0 0 0"/>
+        <geometry><box size="0.040 0.040 ${bracket_t}"/></geometry><material name="metal"/>
+      </visual>
+      <visual> <!-- web between bracket and motor top -->
+        <origin xyz="${body_x} ${side*0.048} ${((bracket_top - bracket_t - z_base) + motor_radius)/2}" rpy="0 0 0"/>
+        <geometry><box size="0.040 0.040 ${(bracket_top - bracket_t - z_base) - motor_radius}"/></geometry><material name="metal"/>
+      </visual>
+      <visual> <!-- motor body along y, centred on the axle line, y 28..68 -->
+        <origin xyz="0 ${side*0.048} 0" rpy="-1.5707963 0 0"/>
+        <geometry><cylinder radius="${motor_radius}" length="0.040"/></geometry><material name="metal"/>
+      </visual>
+    </xacro:macro>
+    <xacro:motor_visuals side="1"/>
+    <xacro:motor_visuals side="-1"/>
+  </link>
+
+  <!-- drive wheels: joint rotated so the joint axis = +y; inward = side towards the robot centre along link z -->
+  <xacro:macro name="wheel" params="name y inward">
+    <link name="${name}">
+      <inertial>
+        <mass value="${m_wheel}"/>
+        <xacro:cyl_inertia m="${m_wheel}" r="${wheel_radius}" h="${wheel_width}"/>
+      </inertial>
+      <visual> <!-- tyre -->
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry><material name="tyre"/>
+      </visual>
+      <visual> <!-- blue rim, a hair wider than the tyre -->
+        <geometry><cylinder radius="0.026" length="${wheel_width+0.0006}"/></geometry><material name="rim"/>
+      </visual>
+      <visual> <!-- axle from the wheel centre to the bracket face -->
+        <origin xyz="0 0 ${inward*(wheel_width/2 + wheel_gap)/2}" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.004" length="${wheel_width/2 + wheel_gap}"/></geometry><material name="metal"/>
+      </visual>
+      <collision>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+      </collision>
+    </link>
+    <joint name="${name}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${name}"/>
+      <origin xyz="0 ${y} 0" rpy="-1.5707963 0 0"/>
+      <axis xyz="0 0 1"/>
+    </joint>
+  </xacro:macro>
+  <xacro:wheel name="wheel_left"  y="${wheel_y}"  inward="-1"/>
+  <xacro:wheel name="wheel_right" y="${-wheel_y}" inward="1"/>
+
+  <!-- ===================== caster ===================== -->
+  <xacro:if value="${caster_mode == 'swivel'}">
+    <!-- swivel (fork): turns freely about the vertical axis at x = caster_x -->
+    <link name="caster_swivel">
+      <inertial>
+        <origin xyz="${-caster_offset/2} 0 -0.015" rpy="0 0 0"/>
+        <mass value="${m_swivel}"/>
+        <xacro:box_inertia m="${m_swivel}" x="0.03" y="0.025" z="0.03"/>
+      </inertial>
+      <visual> <!-- top plate 36 x 36 x 2 -->
+        <origin xyz="0 0 -0.001" rpy="0 0 0"/>
+        <geometry><box size="0.036 0.036 0.002"/></geometry><material name="metal"/>
+      </visual>
+      <visual> <!-- yoke across the top of the fork -->
+        <origin xyz="${-caster_offset} 0 -0.0075" rpy="0 0 0"/>
+        <geometry><box size="0.022 ${caster_width+0.006} 0.011"/></geometry><material name="metal"/>
+      </visual>
+      <visual> <!-- two fork plates, one each side of the caster wheel -->
+        <origin xyz="${-caster_offset} ${caster_width/2+0.0015} -0.0235" rpy="0 0 0"/>
+        <geometry><box size="0.022 0.003 0.027"/></geometry><material name="metal"/>
+      </visual>
+      <visual>
+        <origin xyz="${-caster_offset} ${-caster_width/2-0.0015} -0.0235" rpy="0 0 0"/>
+        <geometry><box size="0.022 0.003 0.027"/></geometry><material name="metal"/>
+      </visual>
+    </link>
+    <joint name="caster_swivel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="caster_swivel"/>
+      <origin xyz="${caster_x} 0 ${caster_top - z_base}" rpy="0 0 0"/>
+      <axis xyz="0 0 1"/>
+      <dynamics damping="0.0" friction="0.0"/>
+    </joint>
+
+    <!-- caster wheel: spins about y, trailing the swivel axis by caster_offset -->
+    <link name="caster_wheel">
+      <inertial>
+        <mass value="${m_cwheel}"/>
+        <inertia ixx="${m_cwheel*(3*caster_radius*caster_radius+caster_width*caster_width)/12}" ixy="0" ixz="0"
+                 iyy="${m_cwheel*caster_radius*caster_radius/2}" iyz="0"
+                 izz="${m_cwheel*(3*caster_radius*caster_radius+caster_width*caster_width)/12}"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+        <geometry><cylinder radius="${caster_radius}" length="${caster_width}"/></geometry><material name="grey"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+        <geometry><cylinder radius="${caster_radius}" length="${caster_width}"/></geometry>
+      </collision>
+    </link>
+    <joint name="caster_wheel_joint" type="continuous">
+      <parent link="caster_swivel"/>
+      <child link="caster_wheel"/>
+      <origin xyz="${-caster_offset} 0 ${caster_radius - caster_top}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="0.0" friction="0.0"/>
+    </joint>
+  </xacro:if>
+
+  <xacro:if value="${caster_mode == 'ball'}">
+    <!-- simpler alternative for simulators: fixed frictionless ball at the caster axle -->
+    <link name="caster_link">
+      <inertial>
+        <mass value="${m_swivel+m_cwheel}"/>
+        <inertia ixx="${0.4*(m_swivel+m_cwheel)*caster_radius*caster_radius}" ixy="0" ixz="0"
+                 iyy="${0.4*(m_swivel+m_cwheel)*caster_radius*caster_radius}" iyz="0"
+                 izz="${0.4*(m_swivel+m_cwheel)*caster_radius*caster_radius}"/>
+      </inertial>
+      <visual><geometry><sphere radius="${caster_radius}"/></geometry><material name="grey"/></visual>
+      <collision><geometry><sphere radius="${caster_radius}"/></geometry></collision>
+    </link>
+    <joint name="caster_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="caster_link"/>
+      <origin xyz="${caster_x - caster_offset} 0 ${caster_radius - z_base}" rpy="0 0 0"/>
+    </joint>
+  </xacro:if>
+
+  <!-- ===================== lidar ===================== -->
+  <!-- laser_frame = fixed link on the spinning head, 44 mm above the deck, over the 3 leg holes' centre.
+       The lidar body (96 x 71 x 50, total height 50) is drawn from the deck up. -->
+  <link name="laser_frame">
+    <inertial>
+      <origin xyz="0 0 ${lidar_total_h/2 - lidar_scan_h}" rpy="0 0 0"/>
+      <mass value="${m_lidar}"/>
+      <xacro:box_inertia m="${m_lidar}" x="0.096" y="0.071" z="${lidar_total_h}"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 ${lidar_total_h/2 - lidar_scan_h}" rpy="0 0 0"/>
+      <geometry><box size="0.096 0.071 ${lidar_total_h}"/></geometry><material name="lidar"/>
+    </visual>
+  </link>
+  <joint name="laser_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser_frame"/>
+    <origin xyz="${lidar_x} 0 ${deck_top + lidar_scan_h - z_base}" rpy="0 0 ${lidar_yaw}"/>
+  </joint>
+
+  <!-- ===================== GAZEBO SIM (Harmonic) ===================== -->
+  <!-- Needs in the world file: gz-sim-physics-system, gz-sim-scene-broadcaster-system,
+       gz-sim-user-commands-system and gz-sim-sensors-system (render engine ogre2). -->
+  <xacro:if value="${use_gazebo}">
+    <gazebo reference="wheel_left"><mu1>1.0</mu1><mu2>1.0</mu2><kp>1000000.0</kp><kd>100.0</kd></gazebo>
+    <gazebo reference="wheel_right"><mu1>1.0</mu1><mu2>1.0</mu2><kp>1000000.0</kp><kd>100.0</kd></gazebo>
+    <xacro:if value="${caster_mode == 'swivel'}">
+      <gazebo reference="caster_wheel"><mu1>0.3</mu1><mu2>0.3</mu2><kp>1000000.0</kp><kd>100.0</kd></gazebo>
+    </xacro:if>
+    <xacro:if value="${caster_mode == 'ball'}">
+      <gazebo reference="caster_link"><mu1>0.0</mu1><mu2>0.0</mu2><kp>1000000.0</kp><kd>100.0</kd></gazebo>
+    </xacro:if>
+
+    <gazebo>
+      <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+        <left_joint>wheel_left_joint</left_joint>
+        <right_joint>wheel_right_joint</right_joint>
+        <wheel_separation>${2*wheel_y}</wheel_separation>
+        <wheel_radius>${wheel_radius}</wheel_radius>
+        <topic>cmd_vel</topic>
+        <odom_topic>odom</odom_topic>
+        <tf_topic>tf</tf_topic>
+        <frame_id>odom</frame_id>
+        <child_frame_id>base_footprint</child_frame_id>
+        <odom_publish_frequency>30</odom_publish_frequency>
+        <max_linear_velocity>0.5</max_linear_velocity>     <!-- limits only; edit to your real limits -->
+        <min_linear_velocity>-0.5</min_linear_velocity>
+        <max_angular_velocity>2.0</max_angular_velocity>
+        <min_angular_velocity>-2.0</min_angular_velocity>
+      </plugin>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher"/>
+    </gazebo>
+
+    <!-- YDLIDAR X2 style 2D lidar: 360 deg, 0.12 - 8 m. Topic /scan, frame laser_frame -->
+    <xacro:if value="${lidar_sensor}">
+    <gazebo reference="laser_frame">
+      <sensor name="x2_lidar" type="gpu_lidar">
+        <pose>0 0 0 0 0 0</pose>
+        <topic>scan</topic>
+        <gz_frame_id>laser_frame</gz_frame_id>
+        <update_rate>7</update_rate>
+        <always_on>true</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>360</samples>
+              <resolution>1</resolution>
+              <min_angle>-3.14159</min_angle>
+              <max_angle>3.14159</max_angle>
+            </horizontal>
+          </scan>
+          <range><min>0.12</min><max>8.0</max><resolution>0.01</resolution></range>
+          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.01</stddev></noise>
+        </lidar>
+      </sensor>
+    </gazebo>
+    </xacro:if>
+  </xacro:if>
+
+</robot>

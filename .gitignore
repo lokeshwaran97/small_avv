@@ -1,0 +1,22 @@
+# colcon build output
+build/
+install/
+log/
+
+# Vendor sources: downloaded and patched by setup_lidar.sh
+src/third_party/
+
+# Generated maps (keep the folder, not your personal maps)
+src/agv_nav2/maps/*
+!src/agv_nav2/maps/.gitkeep
+
+# Python / editor / OS
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Arduino IDE build output
+firmware/**/build/

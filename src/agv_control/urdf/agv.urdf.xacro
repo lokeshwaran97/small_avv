@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!-- Robot model plus ros2_control. The caster uses "ball" mode because
+     there is no sensor on the real swivel joints. -->
+<robot name="loraf_bot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:include filename="$(find agv_description)/loraf_bot.urdf.xacro"/>
+
+  <xacro:arg name="serial_port" default="/dev/ttyUSB0"/>
+
+  <ros2_control name="AgvSystem" type="system">
+    <hardware>
+      <plugin>agv_control/AgvSystem</plugin>
+      <param name="serial_port">$(arg serial_port)</param>
+      <param name="left_wheel_joint">wheel_left_joint</param>
+      <param name="right_wheel_joint">wheel_right_joint</param>
+    </hardware>
+    <joint name="wheel_left_joint">
+      <command_interface name="velocity"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="wheel_right_joint">
+      <command_interface name="velocity"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+  </ros2_control>
+</robot>

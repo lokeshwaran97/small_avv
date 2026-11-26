@@ -1,0 +1,7 @@
+<library path="agv_hardware">
+  <class name="agv_control/AgvSystem"
+         type="agv_control::AgvSystem"
+         base_class_type="hardware_interface::SystemInterface">
+    <description>Two drive wheels controlled by an ESP32 over USB serial.</description>
+  </class>
+</library>
